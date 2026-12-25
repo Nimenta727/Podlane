@@ -22,7 +22,7 @@ export function computeOrcadFullVersion(
           ? readOrcadMobileWebAssetFilenames(artifactDir)
           : null
       )
-    : orcadArtifactFilenames(target, readOrcadMobileWebAssetFilenames(artifactDir))
+    : orcadArtifactFilenames(target, [])
   for (const filename of filenames) {
     const artifactPath = join(artifactDir, filename)
     if (!existsSync(artifactPath)) {
