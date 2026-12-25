@@ -4,7 +4,7 @@
 
 > 开发中，还没有发布。基于 MIT 开源项目 [Orca](https://github.com/stablyai/orca) 1.4.320 的源码，与 Orca 官方无关。
 
-计划和进度见 [PLAN.md](PLAN.md)。
+做到哪了见 [PROGRESS.md](PROGRESS.md)，每一步的做法见 [PLAN.md](PLAN.md)。
 
 ## 目录
 
