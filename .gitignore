@@ -4,3 +4,4 @@ node_modules/
 /extension/runtime/
 *.vsix
 screen.png
+.vscode-test/

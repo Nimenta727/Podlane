@@ -26,6 +26,8 @@ int main(void) {
 for (const args of [['init', '-q'], ['add', '.'], ['commit', '-qm', 'x']]) execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd: dir })
 runTests({
   version: process.argv[2] || 'stable',
+  // A VS Code that is already here, instead of a download.
+  vscodeExecutablePath: process.env.SMOKE_VSCODE,
   extensionDevelopmentPath: path.join(__dirname, '..', '..'),
   extensionTestsPath: __dirname,
   extensionTestsEnv: { PODLANE_RUNTIME: path.join(__dirname, '..', '..', 'runtime'), PODLANE_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'osb-home-')), SMOKE_SHOT: path.join(process.cwd(), 'screen.png') },

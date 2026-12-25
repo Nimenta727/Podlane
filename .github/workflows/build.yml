@@ -1,0 +1,36 @@
+name: build
+on:
+  push:
+    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+    inputs:
+      macos: { type: boolean, default: false, description: Also build on macOS }
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.macos && '["windows-latest","ubuntu-latest","macos-latest"]' || '["windows-latest","ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: orca/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: orca
+      - run: node scripts/build.mjs
+      - run: npm install -g @openai/codex@0.180.0
+      - run: npm test
+        working-directory: extension
+      - run: npm install --no-save --no-package-lock @vscode/test-electron
+        working-directory: extension
+      - name: Real VS Code
+        working-directory: extension
+        shell: bash
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y imagemagick > /dev/null; xvfb-run -a -s "-screen 0 1440x900x24" node test/smoke/run.js; else node test/smoke/run.js; fi

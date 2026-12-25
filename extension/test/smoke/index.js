@@ -65,7 +65,7 @@ exports.run = async () => {
   assert.equal(input.modified.fsPath, editor.document.uri.fsPath)
   assert.equal(vscode.workspace.getConfiguration('diffEditor').get('codeLens'), true)
   const uri = input.modified
-  const buttons = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', uri)).filter((l) => l.command && l.command.command.startsWith('podlane.')).map((l) => ({ line: l.range.start.line, name: l.command.command.slice(12), press: () => vscode.commands.executeCommand(l.command.command, ...l.command.arguments) }))
+  const buttons = async () => (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', uri)).filter((l) => l.command && l.command.command.startsWith('podlane.')).map((l) => ({ line: l.range.start.line, name: l.command.command.slice(8), press: () => vscode.commands.executeCommand(l.command.command, ...l.command.arguments) }))
   const shown = async () => (await buttons()).map((b) => `${b.line} ${b.name}`)
   await wait(async () => (await shown()).length === 8, 'buttons')
   assert.deepEqual(await shown(), ['4 acceptChange', '4 undoChange', '4 acceptFile', '4 undoFile', '11 acceptChange', '11 undoChange', '12 acceptChange', '12 undoChange'])

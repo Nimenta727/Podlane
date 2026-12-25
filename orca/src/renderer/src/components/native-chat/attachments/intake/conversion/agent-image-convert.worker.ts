@@ -7,8 +7,6 @@ import {
 } from '../../../../../../../shared/clipboard/clipboard-image'
 import { detectImageFileExtension } from '../../../../../../../shared/file-content/image-file-signature'
 import {
-  heicImageProperties,
-  isoMediaBoxesComplete,
   tiffFirstPage
 } from '../../../../../../../shared/file-content/agent-image-container-structure'
 
@@ -75,27 +73,8 @@ async function decode(bytes: ArrayBuffer): Promise<OffscreenCanvas> {
   const view = new DataView(bytes)
   const kind = detectImageFileExtension(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)))
   if (kind === 'heic' || kind === 'heif') {
-    const properties = isoMediaBoxesComplete(view) ? heicImageProperties(view) : null
-    if (!properties || properties.pixels > DECODE_MAX_PIXELS) {
-      throw new Error('HEIC file is truncated or too large')
-    }
-    // The CSP build: it needs no eval. Loaded only when a HEIC arrives (about 3 MB of libheif).
-    const { heicTo } = await import('heic-to/csp')
-    const bitmap = await heicTo({ blob: new Blob([bytes]), type: 'bitmap' })
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-    const surface = context(canvas)
-    surface.drawImage(bitmap, 0, 0)
-    bitmap.close()
-    // heic-to hands back Display P3 values as if sRGB; relabel them so the canvas converts them.
-    if (properties.displayP3) {
-      const raw = surface.getImageData(0, 0, canvas.width, canvas.height)
-      surface.putImageData(
-        new ImageData(raw.data, canvas.width, canvas.height, { colorSpace: 'display-p3' }),
-        0,
-        0
-      )
-    }
-    return canvas
+    // Podlane: the converter for these is LGPL, so it is not shipped.
+    throw new Refused('failed')
   }
   if (kind === 'tiff') {
     const first = tiffFirstPage(view)

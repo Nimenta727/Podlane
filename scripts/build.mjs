@@ -54,7 +54,7 @@ async function server() {
   const reader = path.join(orca, '.build', 'windows-process-tree', process.arch, 'windows-process-tree.node')
   if (process.platform === 'win32' && !existsSync(reader)) await run(['config/scripts/native-build/windows/build-windows-process-tree-addon.mjs', `--arch=${process.arch}`], env)
   rmSync(path.join(out, 'runtimes'), { recursive: true, force: true })
-  await run(['config/scripts/orcad-distribution/prebuilds/build-orcad-node.mjs', '--out-dir', path.join(out, 'orcad')], env)
+  await run(['config/scripts/orcad-distribution/prebuilds/build-orcad-node.mjs', '--out-dir', path.join(out, 'orcad')], { ...env, ORCAD_OMIT_AGENT_BROWSER: '1' })
   const read = (file) => readFileSync(path.join(out, 'orcad', file), 'utf8').trim()
   const [folder] = readdirSync(path.join(out, 'runtimes'))
   const node = ['runtimes', folder, process.platform === 'win32' ? 'node.exe' : 'node'].join('/')
