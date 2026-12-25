@@ -1,4 +1,4 @@
-import type { CanUseTool, OnElicitation } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, OnElicitation } from './cli-protocol/claude-cli-types'
 import type { ManagedProviderProcess } from '../provider-process/managed-provider-process'
 
 /** The reason Orca gives a Claude permission request's abort when the agent ended. The SDK aborts

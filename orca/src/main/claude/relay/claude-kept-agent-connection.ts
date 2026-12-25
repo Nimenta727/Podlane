@@ -10,7 +10,7 @@ import { launchRelayedProviderProcess } from '../../provider-relay/app-provider-
 import { traceRelayFallback } from '../../provider-relay/provider-relay-route'
 import { CLAUDE_RELAY_WORK_MARKERS, claudeRelayAttachTaskIds } from './claude-relay-markers'
 import type { ClaudeKeptAgentQuery } from './claude-kept-agent-query'
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKUserMessage } from '../cli-protocol/claude-cli-types'
 import {
   claudeUnwrittenUserMessageError,
   createClaudeUserMessageQueue

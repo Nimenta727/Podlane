@@ -1,7 +1,7 @@
 // Writes a Claude permission mode, falling back where Claude refuses Full access or Approve for
 // me, and records what Claude accepted or refused for its process.
 
-import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
+import type { PermissionMode } from '../../cli-protocol/claude-cli-types'
 import { claudePermissionPickHolds, recordClaudeBuildMode } from './claude-permission-picks'
 import type {
   ClaudeAutoUnsettled,

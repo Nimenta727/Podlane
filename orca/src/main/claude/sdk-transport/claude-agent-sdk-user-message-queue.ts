@@ -1,4 +1,4 @@
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKUserMessage } from '../cli-protocol/claude-cli-types'
 
 type QueuedMessage = {
   message: SDKUserMessage

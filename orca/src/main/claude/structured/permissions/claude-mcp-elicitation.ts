@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ElicitationRequest, ElicitationResult } from '@anthropic-ai/claude-agent-sdk'
+import type { ElicitationRequest, ElicitationResult } from '../../cli-protocol/claude-cli-types'
 import type { AgentSessionPromptResponse } from '../../../../shared/agent-session/requests/prompts/agent-session-question-answer'
 import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
 import {

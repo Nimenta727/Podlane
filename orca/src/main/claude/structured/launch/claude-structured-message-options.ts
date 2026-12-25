@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
+import type { PermissionMode } from '../../cli-protocol/claude-cli-types'
 import { claudeBuildPermissionMode } from '../permissions/claude-plan-approval-mode'
 import {
   claudePermissionPickHolds,

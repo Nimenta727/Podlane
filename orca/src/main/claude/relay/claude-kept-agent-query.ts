@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import type { Query } from '@anthropic-ai/claude-agent-sdk'
+import type { ClaudeCliControls, ClaudeCliInitialization } from '../cli-protocol/claude-cli-types'
 import {
   CLAUDE_DEFAULT_REQUEST_TIMEOUT_MS,
   ClaudeControlRequestTimeoutError,
@@ -12,7 +12,7 @@ type ControlRequest = Record<string, unknown> & { subtype: string }
 type PendingControl = {
   resolve: (answer: ControlAnswer) => void
   reject: (error: Error) => void
-  timer: ReturnType<typeof setTimeout>
+  timer: ReturnType<typeof setTimeout> | undefined
 }
 
 const MAX_PENDING_CONTROL_REQUESTS = 256
@@ -34,7 +34,7 @@ function responseField(answer: ControlAnswer, key: string): unknown {
   return isRecord(answer.response) ? answer.response[key] : undefined
 }
 
-type Initialization = Awaited<ReturnType<Query['initializationResult']>>
+type Initialization = ClaudeCliInitialization
 
 /**
  * The SDK query's control requests for a Claude agent that kept running while Orca was closed,
@@ -47,7 +47,7 @@ class ClaudeKeptAgentControlMethods implements ClaudeControlQuery {
     private readonly initialization: Promise<Initialization>
   ) {}
 
-  initializationResult(): ReturnType<Query['initializationResult']> {
+  initializationResult(): ReturnType<ClaudeCliControls['initializationResult']> {
     return this.initialization
   }
 
@@ -56,7 +56,7 @@ class ClaudeKeptAgentControlMethods implements ClaudeControlQuery {
     return this.sendControl(request)
   }
 
-  async supportedModels(): ReturnType<Query['supportedModels']> {
+  async supportedModels(): ReturnType<ClaudeCliControls['supportedModels']> {
     return (await this.initialization).models
   }
 
@@ -79,18 +79,20 @@ class ClaudeKeptAgentControlMethods implements ClaudeControlQuery {
   }
 
   async setPermissionMode(
-    mode: Parameters<Query['setPermissionMode']>[0]
-  ): ReturnType<Query['setPermissionMode']> {
+    mode: Parameters<ClaudeCliControls['setPermissionMode']>[0]
+  ): ReturnType<ClaudeCliControls['setPermissionMode']> {
     const answer = await this.sendControl({ subtype: 'set_permission_mode', mode })
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the CLI's own answer, returned as the SDK returns it.
-    return answer.response as Awaited<ReturnType<Query['setPermissionMode']>>
+    return answer.response as Awaited<ReturnType<ClaudeCliControls['setPermissionMode']>>
   }
 
   async setModel(model?: string): Promise<void> {
     await this.sendControl({ subtype: 'set_model', model })
   }
 
-  async applyFlagSettings(settings: Parameters<Query['applyFlagSettings']>[0]): Promise<void> {
+  async applyFlagSettings(
+    settings: Parameters<ClaudeCliControls['applyFlagSettings']>[0]
+  ): Promise<void> {
     await this.sendControl({ subtype: 'apply_flag_settings', settings })
   }
 
@@ -109,17 +111,19 @@ class ClaudeKeptAgentControlMethods implements ClaudeControlQuery {
   }
 
   async getContextUsage(
-    options?: Parameters<Query['getContextUsage']>[0]
-  ): ReturnType<Query['getContextUsage']> {
+    options?: Parameters<ClaudeCliControls['getContextUsage']>[0]
+  ): ReturnType<ClaudeCliControls['getContextUsage']> {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the CLI's own answer, returned as the SDK returns it.
     return (await this.sendControl({ subtype: 'get_context_usage', ...options }))
-      .response as Awaited<ReturnType<Query['getContextUsage']>>
+      .response as Awaited<ReturnType<ClaudeCliControls['getContextUsage']>>
   }
 
-  async mcpServerStatus(): ReturnType<Query['mcpServerStatus']> {
+  async mcpServerStatus(): ReturnType<ClaudeCliControls['mcpServerStatus']> {
     const servers = responseField(await this.sendControl({ subtype: 'mcp_status' }), 'mcpServers')
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the CLI's own server list, returned as the SDK returns it.
-    return (Array.isArray(servers) ? servers : []) as Awaited<ReturnType<Query['mcpServerStatus']>>
+    return (Array.isArray(servers) ? servers : []) as Awaited<
+      ReturnType<ClaudeCliControls['mcpServerStatus']>
+    >
   }
 
   async reconnectMcpServer(serverName: string): Promise<void> {
@@ -130,15 +134,12 @@ class ClaudeKeptAgentControlMethods implements ClaudeControlQuery {
     await this.sendControl({ subtype: 'mcp_toggle', serverName, enabled })
   }
 
-  async readMcpResource(serverName: string, uri: string): ReturnType<Query['readMcpResource']> {
+  async readMcpResource(serverName: string, uri: string): Promise<{ contents: unknown[] }> {
     const contents = responseField(
       await this.sendControl({ subtype: 'mcp_read_resource', serverName, uri }),
       'contents'
     )
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the CLI's own reply, returned as the SDK returns it.
-    return { contents: Array.isArray(contents) ? contents : [] } as Awaited<
-      ReturnType<Query['readMcpResource']>
-    >
+    return { contents: Array.isArray(contents) ? contents : [] }
   }
 
   async mcpAuthenticate(serverName: string, redirectUri?: string): Promise<unknown> {
@@ -177,7 +178,7 @@ export class ClaudeKeptAgentQuery extends ClaudeKeptAgentControlMethods {
 
   constructor(
     private readonly write: (line: string) => Promise<void>,
-    /** The kept agent's answer to the first app's `initialize`. */
+    /** Claude's answer to `initialize`: a kept agent's from the first app, or one on its way. */
     initialization: unknown
   ) {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the CLI's own initialize answer, which the SDK returns as is.
@@ -221,9 +222,10 @@ export class ClaudeKeptAgentQuery extends ClaudeKeptAgentControlMethods {
     return true
   }
 
-  /** The agent ended: every unanswered request fails as the SDK's closed query does. */
-  close(): void {
-    const closed = (this.closed ??= new Error(QUERY_CLOSED_MESSAGE))
+  /** The agent ended: every unanswered request fails with how it ended, later ones as closed. */
+  close(failure?: Error): void {
+    const closed = failure ?? new Error(QUERY_CLOSED_MESSAGE)
+    this.closed ??= failure ? new Error(QUERY_CLOSED_MESSAGE) : closed
     for (const id of this.pending.keys()) {
       this.takePending(id)?.reject(closed)
     }
@@ -240,7 +242,8 @@ export class ClaudeKeptAgentQuery extends ClaudeKeptAgentControlMethods {
 
   request(
     request: ControlRequest,
-    timeoutMs = CLAUDE_DEFAULT_REQUEST_TIMEOUT_MS
+    /** Null waits for as long as Claude runs. */
+    timeoutMs: number | null = CLAUDE_DEFAULT_REQUEST_TIMEOUT_MS
   ): Promise<ControlAnswer> {
     if (this.closed) {
       return Promise.reject(this.closed)
@@ -264,10 +267,13 @@ export class ClaudeKeptAgentQuery extends ClaudeKeptAgentControlMethods {
         reject(new ClaudeControlTransportError(error))
         return
       }
-      const timer = setTimeout(() => {
-        this.takePending(id)?.reject(new ClaudeControlRequestTimeoutError(subtype))
-      }, timeoutMs)
-      timer.unref?.()
+      const timer =
+        timeoutMs === null
+          ? undefined
+          : setTimeout(() => {
+              this.takePending(id)?.reject(new ClaudeControlRequestTimeoutError(subtype))
+            }, timeoutMs)
+      timer?.unref?.()
       this.pending.set(id, { resolve, reject, timer })
 
       const failWrite = (error: unknown): void => {

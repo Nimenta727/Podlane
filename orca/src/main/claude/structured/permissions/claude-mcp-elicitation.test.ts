@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ElicitationRequest } from '@anthropic-ai/claude-agent-sdk'
+import type { ElicitationRequest } from '../../cli-protocol/claude-cli-types'
 import { agentJournalItemKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
 import type { JournalTimelineItemResolution } from '../../../native-chat/agent-session-journal/writing/journal-timeline-resolution'
 import { resolveUrlApprovalSubject } from '../../../native-chat/agent-session-timeline/provider-timeline-writer-resolution'

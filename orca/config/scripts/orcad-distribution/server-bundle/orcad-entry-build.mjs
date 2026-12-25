@@ -108,27 +108,6 @@ const jsoncParserEsm = {
   }
 }
 
-// esbuild preserves regex literals, including the SDK's superscript Windows device-name digits.
-const claudeSdkAsciiDeviceNames = {
-  name: 'claude-sdk-ascii-device-names',
-  setup(pluginBuild) {
-    pluginBuild.onLoad(
-      { filter: /[\\/]@anthropic-ai[\\/]claude-agent-sdk[\\/]sdk\.mjs$/ },
-      async ({ path }) => {
-        const source = await readFile(path, 'utf8')
-        const regex = '/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i'
-        if (!source.includes(regex)) {
-          throw new Error(`${path} no longer contains ${regex}; update claudeSdkAsciiDeviceNames`)
-        }
-        return {
-          contents: source.replace(regex, regex.replaceAll('¹²³', '\\u00b9\\u00b2\\u00b3')),
-          resolveDir: dirname(path)
-        }
-      }
-    )
-  }
-}
-
 // undici's runtime feature table lazily probes node:sqlite for its unused cache store.
 const undiciDisableNodeSqliteProbe = {
   name: 'undici-disable-node-sqlite-probe',
@@ -159,7 +138,6 @@ const undiciDisableNodeSqliteProbe = {
 export const ORCAD_BUNDLE_PLUGINS = [
   jsoncParserEsm,
   externalNativeAddons,
-  claudeSdkAsciiDeviceNames,
   undiciDisableNodeSqliteProbe
 ]
 

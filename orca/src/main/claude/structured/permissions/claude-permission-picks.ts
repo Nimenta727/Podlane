@@ -1,4 +1,4 @@
-import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
+import type { PermissionMode } from '../../cli-protocol/claude-cli-types'
 import type { ClaudeSession } from '../claude-structured-session-state'
 
 type PickSession = Pick<ClaudeSession, 'launchIntent' | 'permissionPick' | 'liveFullAccess'>

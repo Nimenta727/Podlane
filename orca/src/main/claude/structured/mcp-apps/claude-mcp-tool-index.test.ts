@@ -1,4 +1,4 @@
-import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk'
+import type { McpServerStatus } from '../../cli-protocol/claude-cli-types'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ClaudeMcpControls } from '../../sdk-transport/claude-agent-sdk-control-requests'
 import { claudeMcpToolIndex } from './claude-mcp-tool-index'

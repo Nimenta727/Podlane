@@ -1,4 +1,4 @@
-import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool } from '../../cli-protocol/claude-cli-types'
 import type { AgentJournalApprovalSubject } from '../../../../shared/agent-session/journal/agent-session-journal-approval-subject'
 import {
   stripAnsiEscapeSequences,

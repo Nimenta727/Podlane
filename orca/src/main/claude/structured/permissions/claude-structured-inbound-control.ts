@@ -4,7 +4,7 @@ import type {
   OnElicitation,
   OnUserDialog,
   PermissionResult
-} from '@anthropic-ai/claude-agent-sdk'
+} from '../../cli-protocol/claude-cli-types'
 import {
   isClaudeElicitationReply,
   type ClaudePendingPrompt,

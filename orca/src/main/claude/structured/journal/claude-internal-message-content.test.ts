@@ -1,4 +1,4 @@
-import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
+import type { SessionStoreEntry } from '../../cli-protocol/claude-cli-types'
 import { describe, expect, it } from 'vitest'
 import { claudeMessageWithoutSyntheticText } from './claude-internal-message-content'
 import { claudeTranscriptRowFrame } from '../../transcripts/claude-local-command-reply'

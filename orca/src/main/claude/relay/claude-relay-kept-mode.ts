@@ -1,7 +1,7 @@
 import type { ProviderRelayKeepSpec } from '../../daemon/protocol/daemon-provider-relay-protocol'
 import type { RelayedProviderChild } from '../../provider-relay/relayed-provider-child'
 import { readClaudeReportedPermissionMode } from '../structured/startup/claude-structured-init-proof'
-import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
+import type { McpServerConfig } from '../cli-protocol/claude-cli-types'
 import { mcpServerSetKey, type McpServerIdentity } from '../../mcp-servers/mcp-server-set-key'
 import { settleRelayedReplay } from '../../provider-relay/relayed-provider-replay-settle'
 

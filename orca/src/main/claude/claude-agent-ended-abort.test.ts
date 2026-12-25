@@ -1,6 +1,6 @@
 import { once } from 'node:events'
 import { PassThrough } from 'node:stream'
-import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool } from './cli-protocol/claude-cli-types'
 import { expect, it } from 'vitest'
 import type { ManagedProviderProcess } from '../provider-process/managed-provider-process'
 import { CLAUDE_AGENT_ENDED_ABORT, claudeAgentEndedCanUseTool } from './claude-agent-ended-abort'

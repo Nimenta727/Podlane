@@ -1,6 +1,6 @@
 // A Claude connection's MCP tools by the name Claude runs them under, listed once and kept small.
 
-import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk'
+import type { McpServerStatus } from '../../cli-protocol/claude-cli-types'
 import {
   mcpAppToolCallableByApp,
   mcpAppToolResourceUri

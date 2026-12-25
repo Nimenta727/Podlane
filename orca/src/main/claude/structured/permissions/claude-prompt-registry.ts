@@ -2,7 +2,7 @@ import type {
   ElicitationResult,
   PermissionResult,
   PermissionUpdate
-} from '@anthropic-ai/claude-agent-sdk'
+} from '../../cli-protocol/claude-cli-types'
 import type {
   AgentJournalApprovalMatchedAskRule,
   AgentJournalApprovalSubject

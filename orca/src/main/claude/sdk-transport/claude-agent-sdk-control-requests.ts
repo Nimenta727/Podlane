@@ -1,9 +1,10 @@
 import type {
+  ClaudeCliControls,
+  ClaudeFlagSettings,
   McpServerStatus,
   PermissionMode,
-  Query,
   SDKControlInterruptResponse
-} from '@anthropic-ai/claude-agent-sdk'
+} from '../cli-protocol/claude-cli-types'
 import {
   providerDiagnostic,
   withProviderDiagnostic
@@ -36,7 +37,7 @@ export const QUERY_CLOSED_MESSAGE = 'Query closed before response received'
 
 /** What the control surface asks of a query: the SDK's own, or a kept agent's over the relay. */
 export type ClaudeControlQuery = Pick<
-  Query,
+  ClaudeCliControls,
   | 'setModel'
   | 'setPermissionMode'
   | 'applyFlagSettings'
@@ -235,15 +236,12 @@ export type ClaudeControlSurface = {
   cancelAsyncMessage: (uuid: string, options?: ClaudeControlOptions) => Promise<boolean>
   setModel: (model: string | undefined, options?: ClaudeControlOptions) => Promise<void>
   setPermissionMode: (mode: PermissionMode, options?: ClaudeControlOptions) => Promise<void>
-  applyFlagSettings: (
-    settings: Parameters<Query['applyFlagSettings']>[0],
-    options?: ClaudeControlOptions
-  ) => Promise<void>
+  applyFlagSettings: (settings: ClaudeFlagSettings, options?: ClaudeControlOptions) => Promise<void>
   stopTask: (taskId: string, options?: ClaudeControlOptions) => Promise<void>
   /** The blocking subagent or command started by `toolUseId` returns at once and keeps running. */
   backgroundTask: (toolUseId: string, options?: ClaudeControlOptions) => Promise<boolean>
   supportedModels: (options?: ClaudeControlOptions) => Promise<unknown[]>
-  mcpServerStatus: () => ReturnType<Query['mcpServerStatus']>
+  mcpServerStatus: () => Promise<McpServerStatus[]>
   /** Initialization is untimed; child exit closes the query. */
   initializationResult: () => Promise<unknown>
   getSettings: (options?: ClaudeControlOptions) => Promise<unknown>

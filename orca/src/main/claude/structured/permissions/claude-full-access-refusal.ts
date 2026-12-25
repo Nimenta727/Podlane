@@ -1,7 +1,7 @@
 // Claude runs a Full access launch in another mode when its settings turn bypass off
 // (`permissions.disableBypassPermissionsMode`), and refuses any later switch to bypass.
 
-import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
+import type { PermissionMode } from '../../cli-protocol/claude-cli-types'
 import type {
   ClaudeFullAccessRefusalReason,
   ClaudeSession

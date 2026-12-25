@@ -1,4 +1,4 @@
-import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
+import type { PermissionMode } from '../../cli-protocol/claude-cli-types'
 import { describe, expect, it, vi } from 'vitest'
 import { claudeAllowedPermissionMode } from './claude-full-access-refusal'
 import { claimClaudeFullAccessRefusalNotice } from './claude-full-access-refusal-notice'

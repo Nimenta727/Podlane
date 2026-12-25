@@ -1,4 +1,4 @@
-import type { PermissionMode, PermissionResult } from '@anthropic-ai/claude-agent-sdk'
+import type { PermissionMode, PermissionResult } from '../../cli-protocol/claude-cli-types'
 import type { ClaudePendingPrompt } from './claude-prompt-registry'
 import type { ClaudeSession } from '../claude-structured-session-state'
 import { claudeBypassRefused } from './claude-full-access-refusal'

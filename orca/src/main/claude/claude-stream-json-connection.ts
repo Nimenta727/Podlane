@@ -1,9 +1,8 @@
 import { withOrcaClaudeChatEntrypoint } from '../../shared/agent-launch/startup/claude-chat-entrypoint'
-import { loadClaudeAgentSdk } from './claude-agent-sdk-loader'
+import { claudeCliQuery } from './cli-protocol/claude-cli-query'
 import { claudeStartupAnswerObservation } from './child-process/claude-startup-answer-observation'
 import type { ProviderProcessSpawner } from '../provider-process/provider-process-spawn'
-import type * as ClaudeAgentSdk from '@anthropic-ai/claude-agent-sdk'
-import type { CanUseTool, OnUserDialog, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, OnElicitation, OnUserDialog } from './cli-protocol/claude-cli-types'
 import { spawnProcess } from '@orca/process-host'
 import { buildClaudeChildProcessEnv } from './child-process/claude-child-process-environment'
 import { withoutInheritedClaudeConfigDir } from './structured/launch/claude-config-dir-pin'
@@ -35,7 +34,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export type ClaudeStreamJsonLaunch = {
-  /** Orca's resolved user CLI; the SDK falls back to a bundled binary that is not installed. */
+  /** Orca's resolved user CLI. */
   pathToClaudeCodeExecutable: string
   prefixArgs?: readonly string[]
   options: ClaudeStructuredSdkOptions
@@ -51,17 +50,17 @@ export type ClaudeStreamJsonLaunch = {
 
 export type ClaudeStreamJsonConnectionHandlers = {
   onMessage?: (message: Record<string, unknown>) => void
-  /** Raw stdout before the SDK reads it, for state that must keep wire order with permission requests. */
+  /** Raw stdout before the query reads it, for state that must keep wire order with permission requests. */
   onStdout?: (chunk: Buffer | string) => void
   /** The connection is to an agent kept from before this app, ahead of any of its output; may
    *  return a raw stdout observer for the kept connection. */
   onReattach?: () => ((chunk: string) => void) | void
-  /** The SDK handles request IDs, aborts and deduplication; cannot combine with permissionPromptToolName. */
+  /** The query handles request IDs, aborts and deduplication; cannot combine with permissionPromptToolName. */
   canUseTool?: CanUseTool
   /** `request_user_dialog` control; the CLI only emits kinds declared in `supportedDialogKinds`. */
   onUserDialog?: OnUserDialog
-  /** An MCP server's request for input; without it the SDK declines every one. */
-  onElicitation?: ClaudeAgentSdk.OnElicitation
+  /** An MCP server's request for input; without it the query declines every one. */
+  onElicitation?: OnElicitation
   /** A transport/process fault; a physical root exit arrives marked observed and is followed by onExit. */
   onFault?: (error: Error) => void
   /** Report observed root exit once; expected stays true even after an unproven close attempt. */
@@ -102,9 +101,8 @@ export async function openClaudeStreamJsonConnection(
   launch: ClaudeStreamJsonLaunch,
   handlers: ClaudeStreamJsonConnectionHandlers = {},
   spawnImpl: ProviderProcessSpawner = spawnProcess,
-  queryImpl?: typeof ClaudeAgentSdk.query
+  query: typeof claudeCliQuery = claudeCliQuery
 ): Promise<ClaudeStreamJsonConnection> {
-  const { query } = await loadClaudeAgentSdk()
   const startup = claudeStartupAnswerObservation(handlers.onStdout)
   const spawner = createClaudeCodeProcessSpawn(spawnImpl, process.platform, launch, startup.feed)
   // Always supply scrubbed env to prevent ambient auth leaks; only launch.env may pin CLAUDE_CONFIG_DIR.
@@ -114,7 +112,7 @@ export async function openClaudeStreamJsonConnection(
   )
   await launch.beforeSpawn?.(launch.cwd, env)
   const inbox = createClaudeUserMessageQueue()
-  const session = (queryImpl ?? query)({
+  const session = query({
     prompt: inbox.messages,
     options: {
       ...launch.options,
@@ -127,12 +125,12 @@ export async function openClaudeStreamJsonConnection(
       ...(handlers.onUserDialog ? { onUserDialog: handlers.onUserDialog } : {})
     }
   })
-  // A failed launch also fails the stand-in the SDK holds, which ends the query.
+  // A failed launch also fails the stand-in the query holds, which ends the query.
   await spawner.bound
   const managed = spawner.managed
   const child = managed?.child
   if (!child || !managed) {
-    throw new Error('the claude agent SDK returned without spawning a child')
+    throw new Error('claude was not started')
   }
   const exited = Promise.withResolvers<Error>()
   let closing = false
@@ -166,7 +164,7 @@ export async function openClaudeStreamJsonConnection(
     void (tree.refresh?.() ?? tree.capture())
   }
   child.stderr.on('data', armTreeOnOutput)
-  // The SDK may consume early stderr synchronously; its bounded tail preserves that observation.
+  // The query may consume early stderr synchronously; its bounded tail preserves that observation.
   if (managed.stderrTail().length > 0) {
     armTreeOnOutput()
   }
@@ -178,7 +176,7 @@ export async function openClaudeStreamJsonConnection(
       terminalError = withProviderSpawnAbsence(error, managed.spawnAbsence)
     }
     withLostProviderOutcome(terminalError, child)
-    // Drained EOF can reach the SDK before the same child's exit/close publishes its proof.
+    // Drained EOF can reach the query before the same child's exit/close publishes its proof.
     if (child.outcomeLost && !managed.exitStatus && !settled) {
       return
     }
@@ -265,8 +263,8 @@ export async function openClaudeStreamJsonConnection(
       )
     }
     startup.finish()
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: dispatch constructs the SDK user envelope after mapping every content block.
-    return inbox.push(message as unknown as SDKUserMessage, beforeDispatch)
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: dispatch constructs the user envelope after mapping every content block.
+    return inbox.push(message as unknown as Parameters<typeof inbox.push>[0], beforeDispatch)
   }
 
   const isHandedOff = (): boolean => 'handedOff' in child && child.handedOff === true

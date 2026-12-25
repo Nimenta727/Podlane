@@ -1,4 +1,4 @@
-import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
+import type { SessionStoreEntry } from '../cli-protocol/claude-cli-types'
 import { AgentConversationCopyError } from '../../native-chat/conversation-adoption/agent-conversation-copy-error'
 import type { StructuredAgentSessionAdapter } from '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 import { decodeClaudeTranscriptLine } from '../../native-chat/transcript-decoding/transcript-line-decoders-claude'

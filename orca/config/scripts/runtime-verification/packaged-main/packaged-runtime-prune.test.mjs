@@ -63,12 +63,12 @@ describe('packaged runtime node_modules prune', () => {
   it('scopes exemptPaths to package.json exports so retained JS imports to pruned files still fail', () => {
     resourcesDir = realpathSync(mkdtempSync(join(tmpdir(), 'orca-runtime-prune-')))
     const nodeModulesDir = join(resourcesDir, 'node_modules')
-    const sdkDir = join(nodeModulesDir, '@anthropic-ai', 'claude-agent-sdk')
+    const sdkDir = join(nodeModulesDir, '@sample', 'sdk')
     mkdirSync(sdkDir, { recursive: true })
     writeFileSync(
       join(sdkDir, 'package.json'),
       JSON.stringify({
-        name: '@anthropic-ai/claude-agent-sdk',
+        name: '@sample/sdk',
         exports: {
           '.': { import: './sdk.mjs' },
           './bridge': { import: './bridge.mjs' },
@@ -84,13 +84,10 @@ describe('packaged runtime node_modules prune', () => {
     rmSync(join(sdkDir, 'bridge.mjs'))
     rmSync(join(sdkDir, 'core.mjs'))
 
-    const exemptPaths = [
-      join('@anthropic-ai', 'claude-agent-sdk', 'bridge.mjs'),
-      join('@anthropic-ai', 'claude-agent-sdk', 'core.mjs')
-    ]
+    const exemptPaths = [join('@sample', 'sdk', 'bridge.mjs'), join('@sample', 'sdk', 'core.mjs')]
     // package.json ./core export is exempted, but sdk.mjs importing ./bridge.mjs must still be flagged.
     expect(prunedRuntimeModuleReferences(nodeModulesDir, pathsBeforePrune, exemptPaths)).toEqual([
-      '@anthropic-ai/claude-agent-sdk/sdk.mjs -> ./bridge.mjs'
+      '@sample/sdk/sdk.mjs -> ./bridge.mjs'
     ])
   })
 

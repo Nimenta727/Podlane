@@ -1,4 +1,4 @@
-import type { Options as ClaudeAgentSdkOptions } from '@anthropic-ai/claude-agent-sdk'
+import type { ClaudeCliOptions } from '../../cli-protocol/claude-cli-types'
 import type {
   ClaudeStreamJsonConnection,
   ClaudeStreamJsonLaunch
@@ -36,7 +36,7 @@ export type ClaudeLaunchFlags = {
   mcpServersDelivery: ClaudeMcpServersDelivery
 }
 
-type ClaudeMcpServersDelivery = NonNullable<ClaudeAgentSdkOptions['mcpServersDelivery']>
+type ClaudeMcpServersDelivery = NonNullable<ClaudeCliOptions['mcpServersDelivery']>
 
 /** Over stdin only where this CLI is known to read them there: on argv their env and headers are
  *  readable by every local user. Reuses a version already learned rather than wait on a probe. */

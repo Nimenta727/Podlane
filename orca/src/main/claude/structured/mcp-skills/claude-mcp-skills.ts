@@ -1,4 +1,4 @@
-import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk'
+import type { McpServerStatus } from '../../cli-protocol/claude-cli-types'
 import type { AgentSessionSlashCommand } from '../../../../shared/agent-session/agent-session-wire'
 import { MCP_SKILL_NOTICES } from '../../../../shared/native-chat/input/composer/native-chat-reported-skill'
 import { record, stringRecord, type McpSkillEntry } from '../../../mcp-skills/mcp-skill-entries'

@@ -5,8 +5,8 @@ import type {
   CanUseTool,
   McpServerConfig,
   OnElicitation,
-  SpawnOptions as ClaudeAgentSdkSpawnOptions
-} from '@anthropic-ai/claude-agent-sdk'
+  ClaudeCliSpawn
+} from '../cli-protocol/claude-cli-types'
 import { spawnProcess } from '@orca/process-host'
 import {
   spawnManagedProviderProcess,
@@ -37,7 +37,7 @@ import {
 
 export type ClaudeCodeProcessSpawn = {
   /** SDK spawn hook; Orca retains process ownership. */
-  spawn: (options: ClaudeAgentSdkSpawnOptions) => ProviderChild
+  spawn: (options: ClaudeCliSpawn) => ProviderChild
   readonly spawned: Promise<void>
   readonly child: ProviderChild | null
   readonly managed: ManagedProviderProcess | null

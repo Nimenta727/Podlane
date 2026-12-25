@@ -1,4 +1,4 @@
-import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk'
+import type { McpServerStatus } from '../../cli-protocol/claude-cli-types'
 import { describe, expect, it } from 'vitest'
 import { MCP_SKILL_NOTICES } from '../../../../shared/native-chat/input/composer/native-chat-reported-skill'
 import * as E from '../../../mcp-skills/mcp-skill-entries'

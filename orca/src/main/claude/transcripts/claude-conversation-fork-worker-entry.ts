@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import { mainChain } from './claude-transcript-tail'
-import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk'
+import { branchClaudeTranscript } from '../cli-protocol/claude-cli-transcript'
+import type { SessionStoreEntry } from '../cli-protocol/claude-cli-types'
 import { createReadStream } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -32,7 +33,6 @@ export type ClaudeConversationForkWork = {
 }
 
 async function fork(input: ClaudeConversationForkWork) {
-  const { forkSession } = await import('@anthropic-ai/claude-agent-sdk')
   const entries: SessionStoreEntry[] = []
   const stream = createReadStream(input.sourcePath)
   try {
@@ -52,48 +52,36 @@ async function fork(input: ClaudeConversationForkWork) {
   const throughEntryId = input.checkpoint
     ? claudeConversationForkBoundary(entries, input.checkpoint)
     : input.throughEntryId
-  let resumeCursor: string | undefined
-  let coverage: string[] = []
-  const result = await forkSession(input.sourceSessionId, {
-    upToMessageId: throughEntryId,
-    ...(input.title ? { title: input.title } : {}),
-    sessionStore: {
-      load: async () => entries,
-      append: async (key, entries) => {
-        // Forked compaction boundaries get new uuids too; covered, catch-up does not redraw them.
-        coverage = entries.flatMap((entry) =>
-          isClaudeConversationEntry(entry)
-            ? [entry.uuid]
-            : entry.type === 'system' &&
-                entry.subtype === 'compact_boundary' &&
-                typeof entry.uuid === 'string'
-              ? [entry.uuid]
-              : []
-        )
-
-        resumeCursor = entries.findLast(
-          (entry) => entry.type === 'assistant' || entry.type === 'user'
-        )?.uuid
-        if (!resumeCursor) {
-          return
-        }
-        await mkdir(input.destinationDirectory, { recursive: true })
-        await publishClaudeConversationTranscript(
-          input.temporaryPath,
-          join(input.destinationDirectory, `${key.sessionId}.jsonl`),
-          entries
-        )
-      }
-    }
+  const branch = branchClaudeTranscript(entries, {
+    sessionId: input.sourceSessionId,
+    ...(throughEntryId === undefined ? {} : { throughEntryId }),
+    ...(input.title ? { title: input.title } : {})
   })
-  return resumeCursor
-    ? {
-        sessionId: result.sessionId,
-        resumeCursor,
-        coverage: { unit: 'claude-entry' as const, ids: coverage },
-        filePath: join(input.destinationDirectory, `${result.sessionId}.jsonl`)
-      }
-    : null
+  const resumeCursor = branch.entries.findLast(
+    (entry) => entry.type === 'assistant' || entry.type === 'user'
+  )?.uuid
+  if (!resumeCursor) {
+    return null
+  }
+  // Forked compaction boundaries get new uuids too; covered, catch-up does not redraw them.
+  const coverage = branch.entries.flatMap((entry) =>
+    isClaudeConversationEntry(entry)
+      ? [entry.uuid]
+      : entry.type === 'system' &&
+          entry.subtype === 'compact_boundary' &&
+          typeof entry.uuid === 'string'
+        ? [entry.uuid]
+        : []
+  )
+  const filePath = join(input.destinationDirectory, `${branch.sessionId}.jsonl`)
+  await mkdir(input.destinationDirectory, { recursive: true })
+  await publishClaudeConversationTranscript(input.temporaryPath, filePath, branch.entries)
+  return {
+    sessionId: branch.sessionId,
+    resumeCursor,
+    coverage: { unit: 'claude-entry' as const, ids: coverage },
+    filePath
+  }
 }
 
 async function recover(filePath: string) {

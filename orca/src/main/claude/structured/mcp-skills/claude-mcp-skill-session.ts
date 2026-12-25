@@ -1,4 +1,4 @@
-import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk'
+import type { McpServerStatus } from '../../cli-protocol/claude-cli-types'
 import {
   agentSessionFailureFact,
   providerDiagnostic

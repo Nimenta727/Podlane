@@ -3,8 +3,8 @@ import type {
   HookCallback,
   OnElicitation,
   OnUserDialog,
-  Options as ClaudeAgentSdkOptions
-} from '@anthropic-ai/claude-agent-sdk'
+  ClaudeCliOptions
+} from '../cli-protocol/claude-cli-types'
 import { CLAUDE_AGENT_ENDED_ABORT } from '../claude-agent-ended-abort'
 
 type ControlRequest = { request_id: string; request: Record<string, unknown> }
@@ -19,6 +19,9 @@ const SILENT_SUBTYPES = new Set([
 
 /** No answer at all, as the SDK does when a handler declines to settle a request. */
 const SILENT = Symbol('silent')
+
+/** Told apart, so Claude can do without what this app doesn't offer. */
+class UnsupportedRequestError extends Error {}
 
 export type ClaudeKeptAgentHandlers = {
   canUseTool?: CanUseTool
@@ -47,7 +50,7 @@ function defined(entries: Record<string, unknown>): Record<string, unknown> {
  * agent was started by this build with the same launch options, so the order matches.
  */
 export function claudeHookCallbacksById(
-  hooks: ClaudeAgentSdkOptions['hooks'] | undefined
+  hooks: ClaudeCliOptions['hooks'] | undefined
 ): Map<string, HookCallback> {
   const byId = new Map<string, HookCallback>()
   let next = 0
@@ -124,7 +127,7 @@ export class ClaudeKeptAgentResponder {
 
   constructor(
     private readonly handlers: ClaudeKeptAgentHandlers,
-    hooks: ClaudeAgentSdkOptions['hooks'] | undefined,
+    hooks: ClaudeCliOptions['hooks'] | undefined,
     private readonly write: (line: string) => void
   ) {
     this.hooks = claudeHookCallbacksById(hooks)
@@ -182,7 +185,8 @@ export class ClaudeKeptAgentResponder {
         response: {
           subtype: 'error',
           request_id: message.request_id,
-          error: error instanceof Error ? error.message : String(error)
+          error: error instanceof Error ? error.message : String(error),
+          ...(error instanceof UnsupportedRequestError ? { error_code: 'unsupported_request' } : {})
         }
       })
     }
@@ -270,6 +274,6 @@ export class ClaudeKeptAgentResponder {
       )
       return result === null ? SILENT : result
     }
-    throw new Error(`Unsupported control request subtype: ${String(subtype)}`)
+    throw new UnsupportedRequestError(`Unsupported control request subtype: ${String(subtype)}`)
   }
 }
