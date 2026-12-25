@@ -121,7 +121,7 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
   assert.deepEqual(await hand({ action: 'workbench.action.quit' }), [false, []])
 
   if (hasCodex) {
-    await wait(() => fs.existsSync(path.join(home, 'changes', 'bases.json')), 'first look at the folder')
+    await wait(() => fs.existsSync(path.join(home, 'changes')) && fs.readdirSync(path.join(home, 'changes')).some((id) => fs.existsSync(path.join(home, 'changes', id, 'review.json'))), 'first look at the folder')
     await server.cli('agent', 'launch', '--agent=codex', '--surface=chat', `--worktree=id:${rows[0].worktreeId}`, '--prompt=MAKEFILE')
     const shown = await wait(() => vs.calls.find((c) => c[0] === 'vscode.diff'), 'live follow').catch(async (error) => {
       const agents = await server.cli('agent', 'list')
@@ -137,9 +137,28 @@ test('Orca opens in the panel, its edits show live, undo works, and it ends with
     assert.deepEqual(vs.tree.getChildren().map((n) => n.file.path), ['hello.py'])
     const lenses = await vs.lenses.provideCodeLenses({ uri: shown[2], lineCount: 3 })
     assert.deepEqual(lenses.map((l) => l.command.title), ['$(check) 接受', '$(discard) 撤销'])
+    // A file that gets unsaved edits while the question is open is left alone, and one made meanwhile is not undone.
+    const ask = vs.window.showWarningMessage
+    vs.window.showWarningMessage = (...a) => {
+      vs.workspace.textDocuments = [{ isDirty: true, uri: shown[2] }]
+      return ask(...a)
+    }
     await vs.registered.get('podlane.undo')()
+    assert.match(vs.calls.pop()[1], /hello\.py 有未保存的修改/)
+    assert.ok(fs.existsSync(path.join(dir, 'hello.py')))
+    vs.workspace.textDocuments = []
+    vs.window.showWarningMessage = (...a) => {
+      fs.writeFileSync(path.join(dir, 'late.txt'), 'late')
+      return ask(...a)
+    }
+    await vs.registered.get('podlane.undo')()
+    vs.window.showWarningMessage = ask
     assert.ok(!fs.existsSync(path.join(dir, 'hello.py')))
+    assert.ok(fs.existsSync(path.join(dir, 'late.txt')))
     assert.ok(vs.calls.some((c) => c[0] === 'confirm'))
+    fs.rmSync(path.join(dir, 'late.txt'))
+    await vs.registered.get('podlane.undo')()
+    assert.ok(vs.calls.some((c) => c[0] === 'info' && /没有可撤销/.test(c[1])))
   }
   assert.deepEqual(vs.calls.filter((c) => c[0] === 'error'), [])
 

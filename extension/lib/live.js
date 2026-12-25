@@ -3,6 +3,7 @@
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
+const { isDeepStrictEqual } = require('util')
 const { EventEmitter } = require('events')
 const { Tracker, git } = require('./git')
 
@@ -28,6 +29,12 @@ const real = (file) => {
   }
 }
 
+/** Whether `file` is `dir` or below it. */
+const within = (dir, file) => {
+  const way = path.relative(dir, file)
+  return !path.isAbsolute(way) && way.split(path.sep)[0] !== '..'
+}
+
 const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b)
 
 class Live extends EventEmitter {
@@ -35,41 +42,137 @@ class Live extends EventEmitter {
     super()
     this.server = server
     this.store = store
-    this.file = path.join(store, 'bases.json')
     this.spaces = new Map()
     this.folders = []
-    this.bases = read(this.file)
+    /** The repository IDs Orca gives the folders open here. */
+    this.repos = new Map()
     // For each file an agent changed, the snapshot from just before; marks in the editor count from there.
-    this.marksFile = path.join(store, 'marks.json')
-    this.marks = read(this.marksFile)
+    this.marks = {}
     /** Says whether the person saved this file a moment ago. */
     this.mine = () => false
   }
 
-  save() {
-    fs.mkdirSync(this.store, { recursive: true })
-    fs.writeFileSync(this.file, JSON.stringify(this.bases))
-    fs.writeFileSync(this.marksFile, JSON.stringify(this.marks))
+  recordFile(space) {
+    return path.join(this.store, space.id, 'review.json')
+  }
+
+  /** What is saved about one folder: { base, marks }. Each folder has its own file, which all windows share. */
+  saved(space) {
+    const file = this.recordFile(space)
+    if (fs.existsSync(file)) return read(file)
+    // Earlier versions kept all folders in two files.
+    return { base: read(path.join(this.store, 'bases.json'))[space.path], marks: read(path.join(this.store, 'marks.json'))[space.path] || {} }
+  }
+
+  /**
+   * Changes what is saved about a folder, starting from what is there now and not from what this window last saw.
+   * With `seen`, only if that is still what is there; says whether it was.
+   */
+  async record(space, change, seen) {
+    const file = this.recordFile(space)
+    const lock = `${file}.lock`
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    for (const end = Date.now() + 10000; ; await new Promise((r) => setTimeout(r, 15))) {
+      try {
+        fs.writeFileSync(lock, '', { flag: 'wx' })
+        break
+      } catch (error) {
+        if (Date.now() > end) throw error
+        // It is held for one read and one write; an old one is from a crash.
+        try {
+          if (Date.now() - fs.statSync(lock).mtimeMs > 5000) fs.rmSync(lock, { force: true })
+        } catch {}
+      }
+    }
+    try {
+      const now = this.saved(space)
+      const next = now.marks ? now : { base: space.base, marks: { ...this.marks[space.path] } }
+      if (seen && !isDeepStrictEqual(next, seen)) return false
+      change(next)
+      const temp = `${file}.${process.pid}.tmp`
+      fs.writeFileSync(temp, JSON.stringify(next))
+      for (let tries = 0; ; tries++) {
+        try {
+          fs.renameSync(temp, file)
+          break
+        } catch (error) {
+          // Windows refuses while another window reads the file.
+          if (tries > 50) throw error
+          await new Promise((r) => setTimeout(r, 10))
+        }
+      }
+      space.base = next.base
+      this.marks[space.path] = next.marks
+      return true
+    } finally {
+      fs.rmSync(lock, { force: true })
+    }
+  }
+
+  /** Takes over what another window accepted, undid or marked here. Says whether there was anything. */
+  sync(space) {
+    const { base, marks } = this.saved(space)
+    const known = this.marks[space.path] || {}
+    if (!base || !marks || (base === space.base && isDeepStrictEqual(marks, known))) return false
+    const files = new Set([...space.files.map((f) => f.path), ...Object.keys(marks), ...Object.keys(known)])
+    space.base = base
+    this.marks[space.path] = marks
+    this.emit('base', space, [...files])
+    return true
   }
 
   /** Folders open in VS Code are tracked from the start, so an agent's first edit is never missed. */
   async setFolders(folders) {
     this.folders = folders
+    for (const dir of this.repos.keys()) if (!folders.includes(dir)) this.repos.delete(dir)
+    this.release()
     await Promise.all(folders.map((dir) => this.track({ path: dir, name: path.basename(dir), main: true })))
+    this.release()
+  }
+
+  /** Whether a folder belongs to this window: opened here, inside such a folder, or a worktree of the same repository. */
+  ours(dir, repoId) {
+    if (repoId && [...this.repos.values()].includes(repoId)) return true
+    return this.folders.some((f) => within(f, dir) || within(real(f), real(dir)))
+  }
+
+  /** Learns which repositories in Orca's list the open folders are. */
+  learn(rows) {
+    for (const dir of this.folders) {
+      if (this.repos.has(dir)) continue
+      const space = this.at(dir)
+      const root = real(space && space.ready ? space.tracker.root : dir)
+      const row = rows.find((r) => r.repoId && (!r.hostId || r.hostId === 'local') && path.isAbsolute(r.path) && same(real(path.resolve(r.path)), root))
+      if (row) this.repos.set(dir, row.repoId)
+    }
+  }
+
+  /** Stops following folders that are no longer open here; what is saved about them stays. */
+  release() {
+    for (const space of [...this.spaces.values()]) if (!this.ours(space.path, space.repoId)) this.drop(space)
+  }
+
+  drop(space) {
+    space.gone = true
+    clearTimeout(space.timer)
+    this.spaces.delete(space.path)
+    delete this.marks[space.path]
+    this.emit('gone', space)
   }
 
   /** One look at what Orca is running. */
   async poll() {
     const { worktrees } = await this.server.call('worktree.ps', { limit: 200 })
     const now = Date.now()
-    this.rows = worktrees
+    this.learn(worktrees)
     for (const row of worktrees) {
       if (row.isArchived || (row.hostId && row.hostId !== 'local') || !path.isAbsolute(row.path)) continue
       const agents = row.agents || []
       const known = this.at(row.path)
-      if (!known && !agents.length) continue
-      const space = known || (await this.track({ path: row.path, name: row.displayName, repo: row.repo, main: row.isMainWorktree !== false }))
-      if (!space) continue
+      if (!known && (!agents.length || !this.ours(row.path, row.repoId))) continue
+      const space = known || (await this.track({ path: row.path, name: row.displayName, repo: row.repo, repoId: row.repoId, main: row.isMainWorktree !== false }))
+      if (space.gone) continue
+      space.repoId = row.repoId
       Object.assign(space, { name: row.displayName || space.name, repo: row.repo, agent: (agents[0] || {}).agentType || '' })
       const working = agents.some((a) => a.state === 'working' || a.state === 'blocked' || a.state === 'waiting')
       // A quick turn can start and end between two looks; its own time still tells.
@@ -93,13 +196,13 @@ class Live extends EventEmitter {
       // File events do most of the work; this is for file systems that send none.
       if (space.dirty || (working && now - (space.readAt || 0) > 1500)) this.refresh(space)
     }
-    for (const space of this.spaces.values()) {
+    this.release()
+    for (const space of [...this.spaces.values()]) {
       if (!fs.existsSync(space.path)) {
-        this.spaces.delete(space.path)
-        delete this.bases[space.path]
-        delete this.marks[space.path]
-        this.emit('gone', space)
-      }
+        this.drop(space)
+        // A new folder of the same name starts afresh.
+        if (space.ready) await this.record(space, (r) => Object.assign(r, { base: '', marks: {} }))
+      } else if (space.ready && this.sync(space)) this.refresh(space)
     }
   }
 
@@ -144,6 +247,12 @@ class Live extends EventEmitter {
       tails.set(given, matches.length === 1 ? matches[0] : null)
     }
     return { name, path: tails.get(given) }
+  }
+
+  /** Whether `file`, as VS Code names it, is this tracked file. */
+  is(space, file, tracked) {
+    const found = this.relative(space, file)
+    return Boolean(found) && same(found, tracked)
   }
 
   /** A file's path from the top of its repository, or null when it is elsewhere. */
@@ -195,11 +304,11 @@ class Live extends EventEmitter {
     return list.find((s) => same(s.path, place)) || list.find((s) => same(real(s.path), real(place)))
   }
 
-  async track({ path: dir, name, repo, main }) {
+  async track({ path: dir, name, repo, repoId, main }) {
     const key = path.resolve(dir)
     const known = this.at(key)
     if (known) return known
-    const space = { path: key, name, repo, main, files: [], working: false, doing: [], activeAt: 0, ready: false }
+    const space = { path: key, name, repo, repoId, main, files: [], working: false, doing: [], activeAt: 0, ready: false }
     this.spaces.set(key, space)
     try {
       const id = crypto.createHash('sha256').update(key).digest('hex').slice(0, 16)
@@ -209,18 +318,19 @@ class Live extends EventEmitter {
       const below = path.relative(real(space.tracker.root), real(key))
       space.top = path.resolve(key, ...below.split(path.sep).filter(Boolean).map(() => '..'))
       if (!same(real(space.top), real(space.tracker.root))) space.top = space.tracker.root
-      const saved = this.bases[key]
-      if (saved && (await space.tracker.has(saved))) {
-        space.base = saved
-        // Differences found now are from earlier, and nobody knows whose they are.
-        space.old = true
-      }
+      const saved = this.saved(space).base
+      let start = null
+      // Differences found now are from earlier, and nobody knows whose they are.
+      if (saved && (await space.tracker.has(saved))) space.old = true
       // A worktree Orca just made starts from its commit, whatever the agent managed to write already.
-      else if (!main) space.base = (await git(['rev-parse', 'HEAD^{tree}'], { cwd: key })).trim()
-      else space.base = await space.tracker.snapshot()
-      this.bases[key] = space.base
-      if (!space.old) delete this.marks[key]
-      this.save()
+      else if (!main) start = (await git(['rev-parse', 'HEAD^{tree}'], { cwd: key })).trim()
+      else start = await space.tracker.snapshot()
+      // Another window may have been first.
+      await this.record(space, (r) => start && (!r.base || r.base === saved) && Object.assign(r, { base: start, marks: {} }))
+      if (space.gone) {
+        delete this.marks[key]
+        return space
+      }
       space.current = space.base
       space.ready = true
       this.emit('tracked', space)
@@ -234,7 +344,7 @@ class Live extends EventEmitter {
 
   /** Re-reads one folder; overlapping requests become one more pass. */
   refresh(space) {
-    if (!space.ready) return Promise.resolve()
+    if (!space.ready || space.gone) return Promise.resolve()
     if (space.busy) {
       space.again = true
       return space.busy
@@ -244,6 +354,7 @@ class Live extends EventEmitter {
         space.again = false
         space.dirty = false
         space.readAt = Date.now()
+        this.sync(space)
         const previous = space.current
         const current = await space.tracker.snapshot()
         const { base } = space
@@ -255,16 +366,16 @@ class Live extends EventEmitter {
         const others = space.old ? [] : latest.filter((f) => !mine(f))
         space.old = false
         const agents = others.length && (await this.byAgent(space)) ? others : []
+        if (space.gone) return
         if (agents.length) {
-          const marks = (this.marks[space.path] = this.marks[space.path] || {})
           space.landed = space.landed || new Map()
-          const fresh = agents.map((f) => f.path).filter((f) => !marks[f])
-          for (const f of agents) {
-            marks[f.path] = marks[f.path] || previous
-            space.landed.set(f.path, Date.now())
-          }
+          for (const f of agents) space.landed.set(f.path, Date.now())
           space.last = { path: agents[agents.length - 1].path, at: Date.now() }
-          this.save()
+          let fresh
+          await this.record(space, ({ marks }) => {
+            fresh = agents.map((f) => f.path).filter((f) => !marks[f])
+            for (const f of fresh) marks[f] = previous
+          })
           if (fresh.length) this.emit('base', space, fresh)
           space.doing = await this.doing(space, space.agents || [])
         }
@@ -279,6 +390,7 @@ class Live extends EventEmitter {
   }
 
   requireIdle(space) {
+    if (space.gone) throw Object.assign(new Error('This folder is no longer open here'), { code: 'moved' })
     if (space.working) throw Object.assign(new Error('An agent is still working here'), { code: 'busy' })
   }
 
@@ -287,11 +399,20 @@ class Live extends EventEmitter {
     return (this.marks[space.path] || {})[file] || space.base
   }
 
-  /** The files a whole-folder undo covers: the agents' own, or all when nobody's are known. */
+  /** Whether an agent is known to have changed this file. */
+  marked(space, file) {
+    return Boolean((this.marks[space.path] || {})[file])
+  }
+
+  /** The files a whole-folder undo covers: only those an agent changed. */
   undoable(space) {
-    const marks = this.marks[space.path] || {}
-    const known = space.files.filter((f) => marks[f.path])
-    return known.length ? known : space.files
+    return space.files.filter((f) => this.marked(space, f.path))
+  }
+
+  /** What an undo would do, as shown now: which files, from what, back to what. One file, or all the agents changed. */
+  plan(space, file) {
+    const files = file ? space.files.filter((f) => f.path === file) : this.undoable(space)
+    return files.map((f) => ({ path: f.path, from: space.current, to: this.baseOf(space, f.path) }))
   }
 
   /** Changes to what counts as "before" run one after another. */
@@ -302,7 +423,6 @@ class Live extends EventEmitter {
   }
 
   rebased(space, files) {
-    this.save()
     this.emit('base', space, files)
     return this.refresh(space)
   }
@@ -310,44 +430,78 @@ class Live extends EventEmitter {
   /** Accepts what has been shown so far: all of it, one file, or one change in a file. */
   keep(space, file, id) {
     return this.turn(space, async () => {
-      const marks = this.marks[space.path] || {}
-      const { current } = space
-      if (!file) {
-        const files = space.files.map((f) => f.path)
-        space.base = this.bases[space.path] = current
-        delete this.marks[space.path]
-        return this.rebased(space, files)
+      const { tracker, current } = space
+      const files = file ? [file] : space.files.map((f) => f.path)
+      for (let tries = 0; ; tries++) {
+        this.sync(space)
+        const seen = { base: space.base, marks: { ...this.marks[space.path] } }
+        const next = { base: current, marks: {} }
+        if (file) {
+          // The file's own "before" moves on, and the folder's follows it for this file.
+          const own = await tracker.accept(this.baseOf(space, file), current, file, id)
+          next.base = await tracker.accept(space.base, own, file)
+          next.marks = { ...seen.marks }
+          if (next.marks[file]) next.marks[file] = next.base
+          if (!(await tracker.changes(own, current)).some((f) => f.path === file)) delete next.marks[file]
+        }
+        // When another window was quicker, this starts again from what it left.
+        if (await this.record(space, (r) => Object.assign(r, next), seen)) break
+        if (tries > 20) throw new Error('Another window keeps changing the records')
       }
-      const { tracker } = space
-      // The file's own "before" moves on, and the folder's follows it for this file.
-      const own = await tracker.accept(this.baseOf(space, file), current, file, id)
-      space.base = this.bases[space.path] = await tracker.accept(space.base, own, file)
-      if (marks[file]) marks[file] = space.base
-      if (!(await tracker.changes(own, current)).some((f) => f.path === file)) delete marks[file]
-      return this.rebased(space, [file])
+      return this.rebased(space, files)
     })
   }
 
-  undo(space, file, id) {
+  /** Undoes a plan, or what a file or everything comes to now. All files must still be as planned, or none is touched. */
+  undo(space, what, id) {
     return this.turn(space, async () => {
       this.requireIdle(space)
-      await this.refresh(space)
-      const marks = this.marks[space.path] || {}
-      const files = file ? space.files.filter((f) => f.path === file) : this.undoable(space)
-      space.own = space.own || new Map()
-      for (const f of files) {
-        // Putting something back is the person's doing, however recently an agent worked.
-        space.own.set(f.path, Date.now() + 5000)
-        const base = this.baseOf(space, f.path)
-        if (id) await space.tracker.revert(base, space.current, f.path, id)
-        else await space.tracker.restore(base, f.path)
+      this.sync(space)
+      const plan = Array.isArray(what) ? what : this.plan(space, what)
+      if (!plan.length) return
+      const { tracker } = space
+      const done = []
+      // Putting something back is the person's doing, however recently an agent worked.
+      const write = async (file, run) => {
+        space.own = space.own || new Map()
+        space.own.set(file, Date.now() + 5000)
+        done.push(file)
+        try {
+          await run()
+        } catch (error) {
+          done.pop()
+          space.own.delete(file)
+          throw error
+        }
       }
-      await this.refresh(space)
-      for (const f of files) {
-        if (marks[f.path] && !(await space.tracker.changes(marks[f.path], space.current)).some((x) => x.path === f.path)) delete marks[f.path]
+      try {
+        if (plan.some((p) => p.from !== plan[0].from || p.to !== this.baseOf(space, p.path))) throw Object.assign(new Error('This change is no longer there'), { code: 'moved' })
+        if (id) await write(plan[0].path, () => tracker.revert(plan[0].to, plan[0].from, plan[0].path, id))
+        else {
+          const check = await tracker.hold(plan[0].from, plan.map((p) => p.path))
+          const writes = []
+          for (const p of plan) writes.push(await tracker.restoring(p.to, p.path))
+          this.requireIdle(space)
+          for (const [i, p] of plan.entries()) await write(p.path, async () => (await check(p.path), writes[i]()))
+        }
+      } finally {
+        await this.refresh(space)
+        if (done.length) await this.settle(space, done)
       }
-      return this.rebased(space, files.map((f) => f.path))
     })
+  }
+
+  /** Removes the marks of files that are back as they were. */
+  async settle(space, files) {
+    const back = {}
+    for (const file of files) {
+      const mark = (this.marks[space.path] || {})[file]
+      if (mark && !(await space.tracker.changes(mark, space.current)).some((x) => x.path === file)) back[file] = mark
+    }
+    await this.record(space, ({ marks }) => {
+      for (const file of Object.keys(back)) if (marks[file] === back[file]) delete marks[file]
+    })
+    return this.rebased(space, files)
   }
 }
 

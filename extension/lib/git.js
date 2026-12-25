@@ -55,6 +55,19 @@ function splice(into, start, count, from, fromStart, fromCount) {
   return Buffer.from(a.join(''), 'latin1')
 }
 
+const moved = () => Object.assign(new Error('This change is no longer there'), { code: 'moved' })
+
+/** Tells whether a file on disk was written since; empty when there is none. */
+async function stamp(file) {
+  try {
+    const { size, mtimeNs } = await fs.promises.lstat(file, { bigint: true })
+    return `${size} ${mtimeNs}`
+  } catch (error) {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  }
+}
+
 async function repoRoot(dir) {
   try {
     const top = (await git(['rev-parse', '--show-toplevel'], { cwd: dir })).replace(/\r?\n$/, '')
@@ -185,39 +198,62 @@ class Tracker {
       if (id) {
         const hunks = await this.hunks(tree, current, file)
         const hunk = hunks.find((h) => h.id === id)
-        if (!hunk) throw Object.assign(new Error('This change is no longer there'), { code: 'moved' })
+        if (!hunk) throw moved()
         if (old && now && hunks.length > 1) {
           const blob = (e) => this.run(['cat-file', 'blob', e.id], { buffer: true })
           const data = splice(await blob(old), hunk.oldStart, hunk.oldCount, await blob(now), hunk.start, hunk.count)
           entry = { mode: old.mode, id: (await this.run(['hash-object', '-w', '--stdin'], { input: data })).trim() }
         }
       }
-      const env = { ...this.env, GIT_INDEX_FILE: path.join(this.store, 'accept-index') }
-      await this.run(['read-tree', tree], { env })
-      if (entry) await this.run(['update-index', '--add', '--replace', '--cacheinfo', entry.mode, entry.id, file], { env })
-      else await this.run(['update-index', '--force-remove', '--', file], { env })
-      return (await this.run(['write-tree'], { env })).trim()
+      // Another window may accept something here at the same time.
+      const index = path.join(this.store, `accept-index-${process.pid}`)
+      const env = { ...this.env, GIT_INDEX_FILE: index }
+      try {
+        await this.run(['read-tree', tree], { env })
+        if (entry) await this.run(['update-index', '--add', '--replace', '--cacheinfo', entry.mode, entry.id, file], { env })
+        else await this.run(['update-index', '--force-remove', '--', file], { env })
+        return (await this.run(['write-tree'], { env })).trim()
+      } finally {
+        fs.rmSync(index, { force: true })
+      }
     }
     const result = this.queue.then(work)
     this.queue = result.catch(() => {})
     return result
   }
 
+  /** Makes sure these files are on disk as they are in `current`. Returns a check for just before one is written. */
+  async hold(current, files) {
+    const stamps = new Map()
+    for (const file of files) stamps.set(file, await stamp(path.join(this.root, file)))
+    const now = await this.changes(current, await this.snapshot())
+    if (now.some((f) => stamps.has(f.path))) throw moved()
+    return async (file) => {
+      if ((await stamp(path.join(this.root, file))) !== stamps.get(file)) throw moved()
+    }
+  }
+
   /** Puts one change in the file on disk back as it was in `tree`. */
   async revert(tree, current, file, id) {
+    const check = await this.hold(current, [file])
     const hunks = await this.hunks(tree, current, file)
     const hunk = hunks.find((h) => h.id === id)
-    if (!hunk) throw Object.assign(new Error('This change is no longer there'), { code: 'moved' })
+    if (!hunk) throw moved()
     const old = await this.read(tree, file)
     const target = path.join(this.root, file)
-    if (!old || hunks.length === 1) return this.restore(tree, file)
+    if (!old || hunks.length === 1) {
+      const write = await this.restoring(tree, file)
+      await check(file)
+      return write()
+    }
     const [stored, now] = [await this.run(['cat-file', 'blob', `${tree}:${file}`], { buffer: true }), await this.read(current, file)]
     const disk = await fs.promises.readFile(target)
     // The file may have been written again since, or be stored in another form than on disk.
     const bare = (data) => data.toString('latin1').replace(/\r\n/g, '\n')
-    if (bare(now) !== bare(disk) || lines(stored).length !== lines(old).length) throw Object.assign(new Error('This change is no longer there'), { code: 'moved' })
+    if (bare(now) !== bare(disk) || lines(stored).length !== lines(old).length) throw moved()
     // Git for Windows would hand out CRLF; a file that has none on disk stays that way.
     const source = disk.includes('\r\n') ? old : stored
+    await check(file)
     await fs.promises.writeFile(target, splice(disk, hunk.start, hunk.count, source, hunk.oldStart, hunk.oldCount))
   }
 
@@ -226,10 +262,13 @@ class Tracker {
     return (await this.run(['ls-files', '-z', '--full-name', '--', `:(top,glob)**/${tail.replace(/[\\*?[\]]/g, '\\$&')}`])).split('\0').filter(Boolean)
   }
 
+  /** Null only when Git read the tree and the file is not in it; undoing deletes such files. */
   async entry(tree, file) {
-    const line = await this.run(['ls-tree', '-z', tree, '--', `:(literal,top)${file}`]).catch(() => '')
+    const line = await this.run(['ls-tree', '-z', tree, '--', `:(literal,top)${file}`])
+    if (!line) return null
     const m = /^(\d+) (\w+) ([0-9a-f]+)\t/.exec(line)
-    return m ? { mode: m[1], type: m[2], id: m[3] } : null
+    if (!m) throw new Error(`Unreadable reply from Git for ${file}`)
+    return { mode: m[1], type: m[2], id: m[3] }
   }
 
   /** A file as it was, with the line endings it has on disk; null when it did not exist. */
@@ -240,15 +279,25 @@ class Tracker {
   }
 
   async restore(tree, file) {
+    await (await this.restoring(tree, file))()
+  }
+
+  /** Reads all that restoring a file takes; the disk is only touched by the function returned. */
+  async restoring(tree, file) {
     const target = path.resolve(this.root, file)
     if (!target.startsWith(this.root + path.sep)) throw new Error('Path is outside the folder')
     const entry = await this.entry(tree, file)
-    if (!entry) return fs.promises.rm(target, { force: true })
+    if (!entry) return () => fs.promises.rm(target, { force: true })
     if (entry.type !== 'blob' || entry.mode === '120000') throw new Error(`Cannot restore ${file}: not a regular file`)
     const data = await this.read(tree, file)
-    await fs.promises.mkdir(path.dirname(target), { recursive: true })
-    await fs.promises.writeFile(target, data)
-    if (entry.mode === '100755' && process.platform !== 'win32') await fs.promises.chmod(target, 0o755)
+    return async () => {
+      await fs.promises.mkdir(path.dirname(target), { recursive: true })
+      // Writing through a link would change the file it points to.
+      const now = await fs.promises.lstat(target).catch(() => null)
+      if (now && now.isSymbolicLink()) await fs.promises.rm(target)
+      await fs.promises.writeFile(target, data)
+      if (entry.mode === '100755' && process.platform !== 'win32') await fs.promises.chmod(target, 0o755)
+    }
   }
 
   patch(base, current) {

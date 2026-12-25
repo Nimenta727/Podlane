@@ -137,28 +137,36 @@ class App {
       const file = found && found.space.files.find((f) => f.path === found.path)
       if (file) return this.diff(found.space, file)
     })
-    const settled = (found, file) => {
-      if (vscode.workspace.textDocuments.some((d) => d.isDirty && d.uri.scheme === 'file' && this.live.relative(found.space, d.uri.fsPath) === file)) throw Object.assign(new Error(file), { code: 'unsaved' })
+    /** No agent may be working there, and no file concerned may have unsaved edits. */
+    const settled = async (plans) => {
+      // The last regular look may be a moment old. Without Orca no agent works either.
+      await this.live.poll().catch(() => {})
+      for (const { space, plan } of plans) {
+        this.live.requireIdle(space)
+        for (const { path: file } of plan) {
+          if (vscode.workspace.textDocuments.some((d) => d.isDirty && d.uri.scheme === 'file' && this.live.is(space, d.uri.fsPath, file))) throw Object.assign(new Error(file), { code: 'unsaved' })
+        }
+      }
     }
-    const undo = async (space, file) => {
-      this.live.requireIdle(space)
-      settled({ space }, file)
-      if ((await vscode.window.showWarningMessage(format(this.s.q_undo_one, file), { modal: true }, this.s.undo)) === this.s.undo) await this.live.undo(space, file)
+    /** Undoes one file, or all the agents changed: exactly the files asked about, and only if they are still the same. */
+    const undo = async (spaces, file) => {
+      await Promise.all(spaces.map((space) => this.live.refresh(space)))
+      const plans = spaces.map((space) => ({ space, plan: this.live.plan(space, file) })).filter((p) => p.plan.length)
+      if (!plans.length) return vscode.window.showInformationMessage(this.s.noUndo)
+      await settled(plans)
+      const files = plans.flatMap(({ space, plan }) => plan.map((p) => (plans.length > 1 ? `${space.name}: ${p.path}` : p.path)))
+      const question = file ? format(this.live.marked(spaces[0], file) ? this.s.q_undo_one : this.s.q_undo_unknown, file) : format(this.s.q_undo, files.length)
+      const detail = file ? undefined : [...files.slice(0, 15), ...(files.length > 15 ? ['…'] : [])].join('\n')
+      if ((await vscode.window.showWarningMessage(question, { modal: true, detail }, this.s.undo)) !== this.s.undo) return
+      await settled(plans)
+      for (const { space, plan } of plans) await this.live.undo(space, plan)
     }
     command('keep', async (node) => {
       for (const space of node && node.space ? [node.space] : this.changed()) await this.live.keep(space, node && node.file && node.file.path)
     })
     command('undo', async (node) => {
-      if (node && node.file) return undo(node.space, node.file.path)
-      const spaces = node && node.space ? [node.space] : this.changed()
-      const count = spaces.reduce((n, s) => n + this.live.undoable(s).length, 0)
-      if (!count) return
-      for (const space of spaces) {
-        this.live.requireIdle(space)
-        for (const f of this.live.undoable(space)) settled({ space }, f.path)
-      }
-      if ((await vscode.window.showWarningMessage(format(this.s.q_undo, count), { modal: true }, this.s.undo)) !== this.s.undo) return
-      for (const space of spaces) await this.live.undo(space)
+      if (node && node.file) return undo([node.space], node.file.path)
+      return undo(node && node.space ? [node.space] : this.changed())
     })
     // From the buttons in a file: `at` is its path, or the address VS Code passes for the title bar.
     const here = (at) => this.place(typeof at === 'string' ? vscode.Uri.file(at) : at || this.shownFile())
@@ -169,9 +177,9 @@ class App {
     command('undoChange', async (at, id) => {
       const found = here(at)
       if (!found) return
-      this.live.requireIdle(found.space)
-      settled(found, found.path)
-      await this.live.undo(found.space, found.path, id)
+      const plan = this.live.plan(found.space, found.path)
+      await settled([{ space: found.space, plan }])
+      await this.live.undo(found.space, plan, id)
     })
     command('acceptFile', async (at) => {
       const found = here(at)
@@ -179,7 +187,7 @@ class App {
     })
     command('undoFile', async (at) => {
       const found = here(at)
-      if (found) await undo(found.space, found.path)
+      if (found) await undo([found.space], found.path)
     })
     // The right side bar takes extension views from VS Code 1.106; older versions use the left.
     vscode.commands.executeCommand('setContext', 'podlane.left', !this.right())
