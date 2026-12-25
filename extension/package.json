@@ -1,0 +1,346 @@
+{
+  "name": "podlane",
+  "displayName": "Podlane",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "nimenta727",
+  "author": {
+    "name": "Nimenta727",
+    "url": "https://github.com/Nimenta727"
+  },
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Nimenta727/Podlane.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Nimenta727/Podlane/issues"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Other"
+  ],
+  "keywords": [
+    "agent",
+    "codex",
+    "claude",
+    "worktree",
+    "multi-agent"
+  ],
+  "main": "./extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "%untrusted%"
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "podlaneRight",
+          "title": "Podlane",
+          "icon": "media/icon.svg"
+        }
+      ],
+      "activitybar": [
+        {
+          "id": "podlaneLeft",
+          "title": "Podlane",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "podlaneRight": [
+        {
+          "type": "webview",
+          "id": "podlane.main",
+          "name": "Podlane",
+          "icon": "media/icon.svg",
+          "when": "!podlane.left"
+        }
+      ],
+      "podlaneLeft": [
+        {
+          "type": "webview",
+          "id": "podlane.mainLeft",
+          "name": "Podlane",
+          "icon": "media/icon.svg",
+          "when": "podlane.left"
+        }
+      ],
+      "scm": [
+        {
+          "id": "podlane.changes",
+          "name": "%view.changes%",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "podlane.changes",
+        "contents": "%welcome.changes%"
+      }
+    ],
+    "commands": [
+      {
+        "command": "podlane.open",
+        "title": "%cmd.open%",
+        "category": "Podlane",
+        "icon": "media/icon.svg"
+      },
+      {
+        "command": "podlane.openInEditor",
+        "title": "%cmd.openInEditor%",
+        "category": "Podlane",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "podlane.reload",
+        "title": "%cmd.reload%",
+        "category": "Podlane",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "podlane.signIn",
+        "title": "%cmd.signIn%",
+        "category": "Podlane",
+        "icon": "$(account)"
+      },
+      {
+        "command": "podlane.toggleSimple",
+        "title": "%cmd.toggleSimple%",
+        "category": "Podlane"
+      },
+      {
+        "command": "podlane.stop",
+        "title": "%cmd.stop%",
+        "category": "Podlane"
+      },
+      {
+        "command": "podlane.showLog",
+        "title": "%cmd.showLog%",
+        "category": "Podlane"
+      },
+      {
+        "command": "podlane.viewAll",
+        "title": "%cmd.viewAll%",
+        "category": "Podlane",
+        "icon": "$(diff-multiple)"
+      },
+      {
+        "command": "podlane.toggleFollow",
+        "title": "%cmd.toggleFollow%",
+        "category": "Podlane",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "podlane.toggleMarks",
+        "title": "%cmd.toggleMarks%",
+        "category": "Podlane",
+        "icon": "$(paintcan)"
+      },
+      {
+        "command": "podlane.keep",
+        "title": "%cmd.keep%",
+        "category": "Podlane",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "podlane.undo",
+        "title": "%cmd.undo%",
+        "category": "Podlane",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "podlane.openDiff",
+        "title": "%cmd.openDiff%",
+        "category": "Podlane"
+      },
+      {
+        "command": "podlane.acceptChange",
+        "title": "%cmd.acceptChange%",
+        "category": "Podlane"
+      },
+      {
+        "command": "podlane.undoChange",
+        "title": "%cmd.undoChange%",
+        "category": "Podlane"
+      },
+      {
+        "command": "podlane.acceptFile",
+        "title": "%cmd.acceptFile%",
+        "category": "Podlane",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "podlane.undoFile",
+        "title": "%cmd.undoFile%",
+        "category": "Podlane",
+        "icon": "$(discard)"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "podlane.openDiff",
+          "when": "false"
+        },
+        {
+          "command": "podlane.acceptChange",
+          "when": "false"
+        },
+        {
+          "command": "podlane.undoChange",
+          "when": "false"
+        },
+        {
+          "command": "podlane.acceptFile",
+          "when": "podlane.reviewing"
+        },
+        {
+          "command": "podlane.undoFile",
+          "when": "podlane.reviewing"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "podlane.acceptFile",
+          "when": "podlane.reviewing",
+          "group": "navigation@1"
+        },
+        {
+          "command": "podlane.undoFile",
+          "when": "podlane.reviewing",
+          "group": "navigation@2"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "podlane.openInEditor",
+          "when": "view =~ /^podlane\\.main/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "podlane.reload",
+          "when": "view =~ /^podlane\\.main/",
+          "group": "navigation@2"
+        },
+        {
+          "command": "podlane.signIn",
+          "when": "view =~ /^podlane\\.main/",
+          "group": "navigation@3"
+        },
+        {
+          "command": "podlane.toggleSimple",
+          "when": "view =~ /^podlane\\.main/",
+          "group": "z@0"
+        },
+        {
+          "command": "podlane.showLog",
+          "when": "view =~ /^podlane\\.main/",
+          "group": "z@1"
+        },
+        {
+          "command": "podlane.stop",
+          "when": "view =~ /^podlane\\.main/",
+          "group": "z@2"
+        },
+        {
+          "command": "podlane.viewAll",
+          "when": "view == podlane.changes",
+          "group": "navigation@1"
+        },
+        {
+          "command": "podlane.toggleFollow",
+          "when": "view == podlane.changes",
+          "group": "navigation@2"
+        },
+        {
+          "command": "podlane.keep",
+          "when": "view == podlane.changes",
+          "group": "navigation@3"
+        },
+        {
+          "command": "podlane.undo",
+          "when": "view == podlane.changes",
+          "group": "navigation@4"
+        },
+        {
+          "command": "podlane.toggleMarks",
+          "when": "view == podlane.changes",
+          "group": "z@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "podlane.keep",
+          "when": "view == podlane.changes",
+          "group": "inline@2"
+        },
+        {
+          "command": "podlane.undo",
+          "when": "view == podlane.changes",
+          "group": "inline@3"
+        },
+        {
+          "command": "podlane.viewAll",
+          "when": "view == podlane.changes && viewItem == space",
+          "group": "inline@1"
+        }
+      ]
+    },
+    "configurationDefaults": {
+      "diffEditor.codeLens": true
+    },
+    "configuration": {
+      "title": "Podlane",
+      "properties": {
+        "podlane.simpleView": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.simpleView%"
+        },
+        "podlane.followChanges": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.followChanges%"
+        },
+        "podlane.markChanges": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.markChanges%"
+        },
+        "podlane.followView": {
+          "type": "string",
+          "enum": [
+            "diff",
+            "file"
+          ],
+          "default": "diff",
+          "enumDescriptions": [
+            "%cfg.followView.diff%",
+            "%cfg.followView.file%"
+          ],
+          "markdownDescription": "%cfg.followView%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test --test-force-exit test/*.test.js",
+    "vscode:uninstall": "node ./host/uninstall.js"
+  }
+}

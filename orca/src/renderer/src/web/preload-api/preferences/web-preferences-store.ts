@@ -12,6 +12,7 @@ import {
 import { readStoredWebRuntimeEnvironment } from '../../pairing/web-runtime-environment'
 import * as prefNorm from './web-preference-normalization'
 import { callRuntimeResult } from '../../runtime/client/web-runtime-calls'
+import { readAgentLaunchSettings, saveAgentPermissions } from './web-agent-launch-settings'
 import { followHostVoiceSettings } from '../agents/web-speech-api'
 import {
   requireActiveEnvironmentOrNull,
@@ -124,7 +125,10 @@ export async function getRuntimeBackedStoredSettings(): Promise<GlobalSettings> 
   }
   try {
     // A reply after the host changed still merges; publish keeps consent to the pairing that answered.
-    const result = await callRuntimeResult<SettingsResult>('settings.get', undefined, 15_000)
+    const [result, agentLaunch] = await Promise.all([
+      callRuntimeResult<SettingsResult>('settings.get', undefined, 15_000),
+      readAgentLaunchSettings()
+    ])
     const runtimeSettings = followHostVoiceSettings(local, result.settings)
     const currentEnvironment = requireActiveEnvironmentOrNull()
     if (currentEnvironment?.id === requestedEnvironment.id) {
@@ -180,6 +184,7 @@ export async function getRuntimeBackedStoredSettings(): Promise<GlobalSettings> 
     // Read-only host capability; a host without a sharing service omits it, which must not keep a stale local grant.
     runtimeSettings.artifactSharingEnabled = result.settings.artifactSharingEnabled === true
     runtimeSettings.agentSkillSharingEnabled = result.settings.agentSkillSharingEnabled === true
+    Object.assign(runtimeSettings, agentLaunch)
     return settingsForActiveVisibilityOwner(settleRuntimeSettings(runtimeSettings))
   } catch {
     // Why: unpaired/offline web clients keep a local settings fallback.
@@ -213,6 +218,7 @@ export async function syncRuntimeBackedSettings(
 ): Promise<GlobalSettings> {
   const requestedEnvironment = requireActiveEnvironmentOrNull()
   if (requestedEnvironment) {
+    await saveAgentPermissions(updates, getStoredSettings())
     const runtimeUpdates: Partial<GlobalSettings> = {}
     const visibilityDefaults = normalizeWorktreeVisibilityDefaults(
       updates.worktreeVisibilityDefaults

@@ -1,13 +1,14 @@
-// Builds the interface and the server from the source in orca/ into dist/runtime. Needs Node 24 and pnpm;
+// Builds the interface and the server from the source in orca/ into extension/runtime. Needs Node 24 and pnpm;
 // on Windows also Visual Studio with C++, and Rust. Usage: node scripts/build.mjs [web] [server]
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 const root = path.resolve(import.meta.dirname, '..')
 const orca = path.join(root, 'orca')
 // Outside orca/: a server inside it would load unpatched modules from orca/node_modules.
-const out = path.join(root, 'dist', 'runtime')
+const out = path.join(root, 'extension', 'runtime')
 const parts = process.argv.slice(2)
 const wants = (part) => !parts.length || parts.includes(part)
 
@@ -38,13 +39,27 @@ async function web() {
   await run(['config/scripts/web-build/execution/run-vite-web-build.mjs', '--logLevel', 'warn'])
   rmSync(path.join(out, 'web'), { recursive: true, force: true })
   cpSync(path.join(orca, 'out', 'web'), path.join(out, 'web'), { recursive: true })
+  // The script that fits the interface to a VS Code panel runs ahead of it. Browsers keep these files, so a change needs a new name.
+  const port = readFileSync(path.join(root, 'extension', 'media', 'port.js'))
+  const name = `assets/podlane-port-${createHash('sha256').update(port).digest('hex').slice(0, 12)}.js`
+  writeFileSync(path.join(out, 'web', name), port)
+  const page = path.join(out, 'web', 'web-index.html')
+  const html = readFileSync(page, 'utf8')
+  if (html.split('<head>').length !== 2) throw new Error('the interface has no single <head>')
+  writeFileSync(page, html.replace('<head>', `<head>\n    <script src="./${name}"></script>`))
 }
 
 async function server() {
   const env = compilerEnv()
   const reader = path.join(orca, '.build', 'windows-process-tree', process.arch, 'windows-process-tree.node')
   if (process.platform === 'win32' && !existsSync(reader)) await run(['config/scripts/native-build/windows/build-windows-process-tree-addon.mjs', `--arch=${process.arch}`], env)
+  rmSync(path.join(out, 'runtimes'), { recursive: true, force: true })
   await run(['config/scripts/orcad-distribution/prebuilds/build-orcad-node.mjs', '--out-dir', path.join(out, 'orcad')], env)
+  const read = (file) => readFileSync(path.join(out, 'orcad', file), 'utf8').trim()
+  const [folder] = readdirSync(path.join(out, 'runtimes'))
+  const node = ['runtimes', folder, process.platform === 'win32' ? 'node.exe' : 'node'].join('/')
+  const { version } = JSON.parse(readFileSync(path.join(orca, 'package.json'), 'utf8'))
+  writeFileSync(path.join(out, 'runtime.json'), JSON.stringify({ orca: version, orcad: read('.version'), target: read('.server-target'), node }, null, 2))
 }
 
 mkdirSync(out, { recursive: true })

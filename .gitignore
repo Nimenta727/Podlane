@@ -1,5 +1,6 @@
-/node_modules/
+node_modules/
 /orca/.build/
 /orca/.cache/
-/dist/
+/extension/runtime/
 *.vsix
+screen.png
