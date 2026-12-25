@@ -57,7 +57,8 @@ async function server() {
   await run(['config/scripts/orcad-distribution/prebuilds/build-orcad-node.mjs', '--out-dir', path.join(out, 'orcad')], { ...env, ORCAD_OMIT_AGENT_BROWSER: '1' })
   const read = (file) => readFileSync(path.join(out, 'orcad', file), 'utf8').trim()
   const [folder] = readdirSync(path.join(out, 'runtimes'))
-  const node = ['runtimes', folder, process.platform === 'win32' ? 'node.exe' : 'node'].join('/')
+  const node = ['runtimes', folder, ...(process.platform === 'win32' ? ['node.exe'] : ['bin', 'node'])].join('/')
+  if (!existsSync(path.join(out, node))) throw new Error(`no Node at ${node}`)
   const { version } = JSON.parse(readFileSync(path.join(orca, 'package.json'), 'utf8'))
   writeFileSync(path.join(out, 'runtime.json'), JSON.stringify({ orca: version, orcad: read('.version'), target: read('.server-target'), node }, null, 2))
 }
