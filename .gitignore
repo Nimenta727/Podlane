@@ -5,3 +5,5 @@ node_modules/
 *.vsix
 screen.png
 .vscode-test/
+# Work material that stays on this computer
+/local/

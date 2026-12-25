@@ -13,6 +13,12 @@
 | `orca/` | Orca 的源码，去掉了手机端和大部分云端代码。我们的改动用 `Podlane:` 注释标出 |
 | `extension/` | VS Code 插件：面板、后台服务、红绿对比 |
 | `scripts/build.mjs` | 从 `orca/` 构建前端和后端，放到 `extension/runtime/` |
+| `local/` | 只留在本机的资料：安装包、源码包、测试工具、旧记录。不进 GitHub |
+
+## 约定
+
+- 代码每次更新后，提交并推送到 GitHub，本地和云端保持一致。
+- 不进 GitHub 的东西都放 `local/`，不散落在别处。
 
 ## 构建
 
